@@ -195,6 +195,36 @@ sl2cfoam_dmatrix sl2cfoam_b4(dspin two_j1, dspin two_j2, dspin two_j3, dspin two
     __float128* qxs = sl2cfoam_gk_grid_abscissae(intervals, grid);
     __float128 dx_min = qxs[1];
 
+    // compute weights
+    double* wgks = sl2cfoam_gk_grid_weights(intervals, grid);
+    double* wgs = sl2cfoam_gk_grid_weights_gauss(intervals, grid);
+
+    // Regularize the endpoint x = 0 (r -> infinity) on the first panel.
+    //
+    // For large r each dsmall behaves like exp(-(1+|j-p|) r) exp(-i rho r)
+    // (plus the conjugate branch), so the product of the four dsmalls times
+    // the measure behaves like x^(1 + s + i a), with x = exp(-r),
+    // s = sum_a (j_a - |p_a|) >= 0 and a = gamma * (sum of the four branch
+    // signs). For the stretched magnetic configurations p_a = +-j_a with
+    // three equal signs (they contribute exactly when the intertwiner range
+    // is one-dimensional, i.e. j1 + j2 = |j3 - j4| or |j1 - j2| = j3 + j4)
+    // s = 0 and a = +-2 gamma: the integrand is x cos(2 gamma log x), only
+    // C^1 at x = 0, and Gauss-Kronrod on [0, grid[1]] converges only like
+    // grid[1]^2 (~1e-9 relative even at VeryHigh accuracy). The substitution
+    // x = grid[1] * u^3 maps this to u^(5 + 3 i a), which the 61-point rule
+    // integrates to double precision. The other panels are unchanged.
+    {
+        const int q = 3;
+        const __float128 b = grid[1];
+        for (int i = 0; i < GK_POINTS; i++) {
+            __float128 u = qxs[i] / b;
+            double jac = (double)(q * powq(u, q - 1));
+            qxs[i] = b * powq(u, q);
+            wgks[i] *= jac;
+            wgs[i]  *= jac;
+        }
+    }
+
     double xs[nxs];
     for (int i = 0; i < nxs; i++) {
         xs[i] = (double)qxs[i];
@@ -211,10 +241,6 @@ sl2cfoam_dmatrix sl2cfoam_b4(dspin two_j1, dspin two_j2, dspin two_j3, dspin two
     // compute measure
     double measure[nxs];
     dsmall_measure(measure, xs, nxs);
-
-    // compute weights
-    double* wgks = sl2cfoam_gk_grid_weights(intervals, grid);
-    double* wgs = sl2cfoam_gk_grid_weights_gauss(intervals, grid);
 
     // arrays with dsmall values for each p and r
     sl2cfoam_cmatrix dp1 = cmatrix_alloc(nxs, dimp1);
